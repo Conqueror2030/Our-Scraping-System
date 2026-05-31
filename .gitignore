@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+env/
+venv/
+.env
+config.json
+battle_plan.json
+high_intent_queue.jsonl
+closer_queue.jsonl
+engagement_history.log
