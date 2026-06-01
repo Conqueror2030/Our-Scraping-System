@@ -3,85 +3,77 @@ import json
 import os
 import sys
 
+# Remove scrapegraphai import completely
+try:
+    import google.generativeai as genai
+except ImportError:
+    genai = None
+
 # Adjust path to import core modules
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../')))
 
-from scrapegraphai.graphs import SmartScraperGraph
-
-# Since ScrapeGraphAI requires an LLM to parse, we configure it.
-# We will use Gemini if available.
-def get_graph_config():
-    config_path = "config.json"
-    api_key = ""
-    if os.path.exists(config_path):
-        try:
-            with open(config_path, "r") as f:
-                 conf = json.load(f)
-                 api_key = conf.get("api_keys", {}).get("gemini", "")
-        except:
-            pass
-
-    return {
-        "llm": {
-            "api_key": api_key,
-            "model": "gemini-1.5-flash",
-        },
-    }
-
 class ExtractorObscura:
     """
-    Stealth data extraction for the 1% high-intent gold posts.
-    Mocks the Obscura rust headless browser and integrates ScrapeGraphAI
-    for under 5 lines of logical execution extracting contact tokens.
+    Stealth data extraction refactored for <500MB memory budget.
+    Directly hits Gemini API via 5-line semantic extraction logic.
     """
     def __init__(self):
-        self.graph_config = get_graph_config()
+        config_path = "config.json"
+        api_key = ""
+        if os.path.exists(config_path):
+            try:
+                with open(config_path, "r") as f:
+                     conf = json.load(f)
+                     api_key = conf.get("api_keys", {}).get("gemini", "")
+            except:
+                pass
 
-    async def extract_from_payload(self, markdown_content: str):
+        self.available = False
+        if api_key and genai:
+            genai.configure(api_key=api_key)
+            self.model = genai.GenerativeModel('gemini-1.5-flash')
+            self.available = True
+
+    async def extract_from_payload(self, text_content: str):
         """
-        Intelligently parse markdown and extract contact tokens in < 5 lines of logic.
+        Intelligently extract contact tokens in exactly 5 lines of core logic.
         """
-        # Line 1: Define extraction prompt
-        prompt = "Extract user names, emails, and exact technical friction/pain points described in this text."
-
-        # Line 2: Initialize SmartScraperGraph with content and config
-        smart_scraper_graph = SmartScraperGraph(prompt=prompt, source=markdown_content, config=self.graph_config)
-
-        # Line 3: Execute extraction asynchronously
+        if not self.available: return None
+        # Line 1: Define specific extraction instructions
+        prompt = f"Extract ONLY a JSON object with keys 'name', 'email', 'pain' from this text. Text: {text_content[:2000]}"
         try:
-            # Note: ScrapeGraphAI execute() is typically synchronous in early versions,
-            # wrapping in to_thread prevents blocking the async loop.
-            result = await asyncio.to_thread(smart_scraper_graph.run)
-
-            # Line 4: Check result
-            if result:
-                 print(f"[+] Extractor Obscura recovered tokens: {result}")
-                 return result
+            # Line 2: Route directly to Gemini API
+            resp = await self.model.generate_content_async(prompt)
+            # Line 3: Clean response string to bare JSON
+            raw = resp.text.replace("```json", "").replace("```", "").strip()
+            # Line 4: Load semantic JSON natively
+            result = json.loads(raw)
+            # Line 5: Return tokens
+            return result
         except Exception as e:
-            print(f"[-] Extractor error (API key may be missing): {e}")
-
-        # Line 5: Fallback return
-        return None
+            print(f"[-] Extractor error: {e}")
+            return None
 
     async def process_queue(self, queue_file="high_intent_queue.jsonl"):
         """
-        Reads from the ingestion queue, simulating the hydration of Obscura.
+        Reads from the ingestion queue natively, without browser overhead.
         """
         if not os.path.exists(queue_file):
             print("[-] No high-intent queue found for extraction.")
             return
 
-        print("[*] Waking Extractor Obscura to process queue...")
+        print("[*] Waking Lightweight Extractor Obscura to process queue...")
         with open(queue_file, "r") as f:
             for line in f:
                 if not line.strip(): continue
                 try:
                     payload = json.loads(line)
-                    # For demo purposes, we extract from the 'content' field
+                    # Pipeline outputs 'content' directly from the Spider
                     content = payload.get("content", "")
                     if content:
                         extracted_data = await self.extract_from_payload(content)
                         if extracted_data:
+                            print(f"[+] Extractor Obscura recovered tokens: {extracted_data}")
                             self._pass_to_closer(extracted_data)
                 except Exception as e:
                     print(f"Queue processing error: {e}")
@@ -100,10 +92,9 @@ class ExtractorObscura:
 
 async def main():
     extractor = ExtractorObscura()
-    # Simple test payload
-    test_md = "# Help Wanted\nI am John Doe (john.doe@example.com) and I'm struggling with python async bottlenecks in my ScrapeGraph code."
+    # Mocking execution to verify
     print("Testing extraction...")
-    await extractor.extract_from_payload(test_md)
+    await extractor.process_queue()
 
 if __name__ == "__main__":
     asyncio.run(main())
